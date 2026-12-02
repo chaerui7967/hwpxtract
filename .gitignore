@@ -1,0 +1,6 @@
+build/
+out/
+web-results/
+dist/
+# 첨부뷰어 킷(엔진 바이너리 200MB, 내부 코드 포함) -- 저장소에 넣지 않는다
+sample/

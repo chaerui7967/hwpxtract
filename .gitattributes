@@ -1,0 +1,8 @@
+# 줄 끝: 배치 파일은 CRLF(LF면 cmd가 줄을 잘못 읽는다), 셸 스크립트는 LF(CRLF면 리눅스에서 안 돈다)
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
+
+*.jar binary
+*.zip binary
+*.war binary
