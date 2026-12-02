@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>PDF 보기</title>
+<link rel="icon" href="data:,">
+<!-- 내장 PDF 뷰어: Mozilla pdf.js 6.5.438 (Apache-2.0). 파일은 같은 폴더(…/pdfjs/…)에서 온다 -- ParserServlet이 WEB-INF/viewer/pdfjs.zip에서 꺼내 준다.
+     sample/첨부뷰어_kit/web/pdfjs_viewer.html 을 옮기면서 경로를 상대 경로로 바꿨다(웹 앱 주소 /hwp-parser 아래에서 돌게). -->
+<link rel="stylesheet" href="web/pdf_viewer.css">
+<style>
+  :root { --bar: #2f3a37; --ink: #e9f1ee; --muted: #a9bab4; --accent: #5fd0b4; }
+  html, body { margin: 0; height: 100%; background: #525a58; font-family: "Pretendard", "Malgun Gothic", system-ui, sans-serif; }
+  #bar { position: absolute; inset: 0 0 auto 0; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px;
+         background: var(--bar); color: var(--ink); font-size: 13px; z-index: 2; box-shadow: 0 1px 4px rgba(0,0,0,.25); }
+  #bar button, #bar select, #bar input { height: 28px; border: 1px solid #4b5a56; background: #3a4744; color: var(--ink);
+         border-radius: 7px; font: inherit; padding: 0 9px; }
+  #bar button { cursor: pointer; min-width: 30px; }
+  #bar button:hover { background: #475754; }
+  #bar input[type=number] { width: 46px; text-align: center; padding: 0 4px; }
+  #bar input[type=search] { width: 170px; }
+  #bar .sep { width: 1px; height: 22px; background: #4b5a56; margin: 0 4px; }
+  #bar .muted { color: var(--muted); }
+  #bar .grow { flex: 1; }
+  #found { min-width: 64px; color: var(--muted); font-size: 12px; }
+  #vc { position: absolute; inset: 44px 0 0 0; overflow: auto; }
+  #msg { position: absolute; inset: 44px 0 0 0; display: none; align-items: center; justify-content: center; color: #fff; font-size: 14px; text-align: center; padding: 20px; }
+  .pdfViewer .page { margin: 10px auto; border: 0; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+  @media (max-width: 720px) { #bar input[type=search] { width: 100px; } }
+</style>
+</head>
+<body>
+<div id="bar">
+  <button id="prev" title="이전 쪽">‹</button>
+  <input id="pageNo" type="number" min="1" value="1" aria-label="쪽"> <span class="muted">/ <span id="pages">-</span></span>
+  <button id="next" title="다음 쪽">›</button>
+  <span class="sep"></span>
+  <button id="zout" title="축소">−</button>
+  <select id="zoom" aria-label="배율">
+    <option value="page-fit">페이지 맞춤</option>
+    <option value="page-width">너비 맞춤</option>
+    <option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option>
+    <option value="1.25">125%</option><option value="1.5">150%</option><option value="2">200%</option>
+    <option value="custom" hidden></option>
+  </select>
+  <button id="zin" title="확대">+</button>
+  <button id="rot" title="돌리기">⟳</button>
+  <span class="sep"></span>
+  <input id="q" type="search" placeholder="이 문서에서 찾기" aria-label="이 문서에서 찾기">
+  <button id="qprev" title="이전 찾기">↑</button><button id="qnext" title="다음 찾기">↓</button>
+  <span id="found"></span>
+  <span class="grow"></span>
+</div>
+<div id="vc"><div id="viewer" class="pdfViewer"></div></div>
+<div id="msg"></div>
+
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const msg = (t) => { $("msg").textContent = t; $("msg").style.display = "flex"; };
+  const params = new URLSearchParams(location.search);
+  const file = params.get("file");
+  const base = new URL(".", location.href).href;   // …/pdfjs/
+  const at = (p) => new URL(p, base).href;
+  const startZoom = params.get("zoom") || "page-fit";
+
+  try {
+    const pdfjsLib = await import(at("build/pdf.min.mjs"));
+    globalThis.pdfjsLib = pdfjsLib;
+    pdfjsLib.GlobalWorkerOptions.workerSrc = at("build/pdf.worker.min.mjs");
+    const { EventBus, PDFViewer, PDFLinkService, PDFFindController } = await import(at("web/pdf_viewer.mjs"));
+
+    const eventBus = new EventBus();
+    const linkService = new PDFLinkService({ eventBus });
+    const findController = new PDFFindController({ eventBus, linkService });
+    const viewer = new PDFViewer({ container: $("vc"), viewer: $("viewer"), eventBus, linkService, findController });
+    linkService.setViewer(viewer);
+
+    const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
+    function showZoom() {
+      const v = viewer.currentScaleValue, sel = $("zoom");
+      if ([...sel.options].some((o) => o.value === String(v) && !o.hidden)) { sel.value = String(v); return; }
+      const c = sel.querySelector('option[value="custom"]');
+      c.textContent = Math.round(viewer.currentScale * 100) + "%"; c.hidden = false; sel.value = "custom";
+    }
+    function setZoom(v) { viewer.currentScaleValue = String(v); showZoom(); }
+    function stepZoom(dir) {
+      const cur = viewer.currentScale;
+      const next = dir > 0 ? ZOOMS.find((z) => z > cur + 0.001) : [...ZOOMS].reverse().find((z) => z < cur - 0.001);
+      if (next) setZoom(next);
+    }
+
+    eventBus.on("pagesinit", () => { setZoom(startZoom); });
+    eventBus.on("pagechanging", (e) => { $("pageNo").value = e.pageNumber; });
+    eventBus.on("scalechanging", showZoom);
+    eventBus.on("updatefindmatchescount", (e) => {
+      const m = e.matchesCount || {}; $("found").textContent = m.total ? `${m.current} / ${m.total}` : ($("q").value ? "없음" : "");
+    });
+    eventBus.on("updatefindcontrolstate", (e) => {
+      const m = e.matchesCount || {}; $("found").textContent = m.total ? `${m.current} / ${m.total}` : ($("q").value ? "없음" : "");
+    });
+
+    if (!file) throw new Error("볼 파일이 없습니다.");
+    // 같은 서버의 파일만 연다(다른 사이트 주소를 넣어 여는 것 막기)
+    if (new URL(file, location.href).origin !== location.origin) throw new Error("다른 서버의 파일은 열지 않습니다.");
+    const doc = await pdfjsLib.getDocument({
+      url: file,
+      cMapUrl: at("cmaps/"), cMapPacked: true,
+      standardFontDataUrl: at("standard_fonts/"),
+      wasmUrl: at("wasm/"), iccUrl: at("iccs/"),
+    }).promise;
+    viewer.setDocument(doc);
+    linkService.setDocument(doc, null);
+    $("pages").textContent = doc.numPages;
+    $("pageNo").max = doc.numPages;
+
+    $("prev").onclick = () => viewer.previousPage();
+    $("next").onclick = () => viewer.nextPage();
+    $("pageNo").onchange = () => { const n = Math.min(Math.max(1, +$("pageNo").value || 1), doc.numPages); viewer.currentPageNumber = n; };
+    $("zoom").onchange = () => { if ($("zoom").value !== "custom") setZoom($("zoom").value); };
+    $("zin").onclick = () => stepZoom(1);
+    $("zout").onclick = () => stepZoom(-1);
+    $("rot").onclick = () => { viewer.pagesRotation = (viewer.pagesRotation + 90) % 360; };
+
+    // 창 크기가 바뀌면 '페이지 맞춤·너비 맞춤'을 다시 맞춘다 (브라우저 배율과 상관없이)
+    let rz;
+    new ResizeObserver(() => {
+      clearTimeout(rz);
+      rz = setTimeout(() => { const v = viewer.currentScaleValue; if (v === "page-fit" || v === "page-width" || v === "auto") viewer.currentScaleValue = v; }, 60);
+    }).observe($("vc"));
+
+    // Ctrl+휠 = 이 문서만 확대·축소 (브라우저 전체 확대가 아니라)
+    $("vc").addEventListener("wheel", (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault(); stepZoom(e.deltaY < 0 ? 1 : -1);
+    }, { passive: false });
+
+    function find(again, prev) {
+      eventBus.dispatch("find", { source: null, type: again ? "again" : "", query: $("q").value, caseSensitive: false,
+        entireWord: false, highlightAll: true, findPrevious: !!prev, matchDiacritics: false });
+    }
+    $("q").addEventListener("input", () => find(false));
+    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); find(true, e.shiftKey); } });
+    $("qnext").onclick = () => find(true, false);
+    $("qprev").onclick = () => find(true, true);
+
+    // ←/→ 는 바깥(별표·서식 목록)의 이전·다음 문서로, Ctrl+F 는 찾기 칸으로
+    document.addEventListener("keydown", (e) => {
+      if (e.target.matches("input, select")) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f") { e.preventDefault(); $("q").focus(); $("q").select(); return; }
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        e.preventDefault(); parent.postMessage({ pv: "step", n: e.key === "ArrowRight" ? 1 : -1 }, location.origin);
+      }
+      if (e.key === "Escape") parent.postMessage({ pv: "close" }, location.origin);
+    });
+  } catch (err) {
+    console.error(err);
+    msg("PDF를 불러오지 못했습니다. (" + (err && err.message ? err.message : err) + ")\n위쪽의 [새 창]이나 [다운로드]로 열어 보세요.");
+  }
+</script>
+</body>
+</html>

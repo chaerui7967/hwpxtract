@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 톰캣(9.x, javax.servlet)에 올리는 hwp/hwpx 파서 웹. 톰캣 10 이상(jakarta)에서는 돌지 않는다. -->
+<web-app xmlns="http://xmlns.jcp.org/xml/ns/javaee"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://xmlns.jcp.org/xml/ns/javaee http://xmlns.jcp.org/xml/ns/javaee/web-app_3_1.xsd"
+         version="3.1" metadata-complete="true">
+
+  <display-name>hwp-parser</display-name>
+
+  <!-- 결과 저장 폴더. 비워 두면 시스템 속성 -Dhwp.results, 그것도 없으면 임시폴더/hwp-results -->
+  <context-param>
+    <param-name>hwp.results</param-name>
+    <param-value></param-value>
+  </context-param>
+
+  <!-- kordoc 엔진 폴더(원본 모양 미리보기). node-v*-win-x64\node.exe 와 node_modules\kordoc 이 든 폴더
+       (예: sample\첨부뷰어_kit\engine 을 통째로 복사한 곳). 비워 두면 시스템 속성 -Dkordoc.home,
+       그것도 없으면 원본 모양 없이 글자·표·서식 미리보기만 한다. kordoc.node / kordoc.cli 로 직접 줄 수도 있다. -->
+  <context-param>
+    <param-name>kordoc.home</param-name>
+    <param-value></param-value>
+  </context-param>
+
+  <!-- 원본 모양 HTML 저장 폴더(파일 해시로 저장해 두고 다시 씀, 1GB 넘으면 오래된 것부터 지움). 비우면 결과폴더\.preview-cache -->
+  <context-param>
+    <param-name>preview.cache</param-name>
+    <param-value></param-value>
+  </context-param>
+
+  <servlet>
+    <servlet-name>parser</servlet-name>
+    <servlet-class>hwpparser.web.ParserServlet</servlet-class>
+    <load-on-startup>1</load-on-startup>
+    <multipart-config>
+      <max-file-size>104857600</max-file-size>        <!-- 파일 하나 100MB -->
+      <max-request-size>524288000</max-request-size>  <!-- 한 번에 500MB -->
+      <file-size-threshold>1048576</file-size-threshold>
+    </multipart-config>
+  </servlet>
+  <servlet-mapping>
+    <servlet-name>parser</servlet-name>
+    <url-pattern>/</url-pattern>
+  </servlet-mapping>
+</web-app>
